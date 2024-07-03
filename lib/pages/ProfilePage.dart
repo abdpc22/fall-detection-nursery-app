@@ -32,7 +32,7 @@ class _ProfilePageState extends State<ProfilePage> {
     if (user != null) {
       DocumentSnapshot userDoc = await _authService.getUserDocument(user.uid);
       setState(() {
-        _imageUrl = userDoc['photoUrl'];
+        _imageUrl = userDoc['photoUrl'] ;
       });
     }
   }

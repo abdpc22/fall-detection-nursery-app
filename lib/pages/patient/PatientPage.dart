@@ -47,6 +47,10 @@ class _DoctorPageState extends State<Mpatient> {
             label: 'chat',
           ),
           BottomNavigationBarItem(
+            icon: Icon(Icons.person),
+            label: 'AI',
+          ),
+          BottomNavigationBarItem(
             icon: Icon(Icons.add),
             label: 'caretaker',
           ),
@@ -54,6 +58,7 @@ class _DoctorPageState extends State<Mpatient> {
             icon: Icon(Icons.person_pin),
             label: 'profile',
           ),
+
         ],
       ),
     );

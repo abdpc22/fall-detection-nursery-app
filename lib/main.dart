@@ -1,3 +1,4 @@
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:senior/Services/auth/auth_gate.dart';
 import 'package:senior/Services/auth/auth_services.dart';
@@ -9,7 +10,7 @@ import 'package:provider/provider.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-
+  FirebaseMessaging.onBackgroundMessage(_firebaseMessageHandler);
 //change the values in the auth service and run this once afterwards to update new fields to all existing users
  //final auth = AuthService();
  //await auth.addFieldsToExistingUsers();
@@ -19,6 +20,12 @@ void main() async {
     child: const MyApp(),
   ));
 }
+Future<void> _firebaseMessageHandler(RemoteMessage message) async{
+  await Firebase.initializeApp();
+  print("handling message: ${message.messageId}");
+}
+
+
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
