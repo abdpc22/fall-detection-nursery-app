@@ -4,43 +4,24 @@ import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as path;
+import 'package:senior/style/AppColors.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  final cameras = await availableCameras();
-  final firstCamera = cameras.first;
-  runApp(MyApp(camera: firstCamera));
-}
-
-class MyApp extends StatelessWidget {
+class AiPage extends StatefulWidget {
   final CameraDescription camera;
 
-  const MyApp({Key? key, required this.camera}) : super(key: key);
+  const AiPage({Key? key, required this.camera}) : super(key: key);
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      home: ControlPage(camera: camera),
-    );
-  }
+  _AiPageState createState() => _AiPageState();
 }
 
-class ControlPage extends StatefulWidget {
-  final CameraDescription camera;
-
-  const ControlPage({Key? key, required this.camera}) : super(key: key);
-
-  @override
-  _ControlPageState createState() => _ControlPageState();
-}
-
-class _ControlPageState extends State<ControlPage> {
+class _AiPageState extends State<AiPage> {
   late CameraController _controller;
   late Future<void> _initializeControllerFuture;
   Timer? _timer;
   bool _isCapturing = false;
-  final _channel = WebSocketChannel.connect(Uri.parse('ws://127.0.0.1:8000/ws'));
+  final _channel = WebSocketChannel.connect(Uri.parse('ws://10.0.2.2:8000/ws'));
 
   @override
   void initState() {
@@ -76,7 +57,7 @@ class _ControlPageState extends State<ControlPage> {
       final XFile image = await _controller.takePicture();
       final Uint8List bytes = await image.readAsBytes();
 
-      final uri = Uri.parse('http://127.0.0.1:8000/receive_frame');
+      final uri = Uri.parse('http://10.0.2.2:8000/receive_frame');
       final request = http.MultipartRequest('POST', uri)
         ..files.add(http.MultipartFile.fromBytes(
           'file',
@@ -112,7 +93,7 @@ class _ControlPageState extends State<ControlPage> {
   }
 
   Future<void> startMotionDetection() async {
-    final uri = Uri.parse('http://127.0.0.1:8000/start_motion_detection');
+    final uri = Uri.parse('http://10.0.2.2:8000/start_motion_detection');
     final response = await http.post(uri);
 
     if (response.statusCode == 200) {
@@ -123,7 +104,7 @@ class _ControlPageState extends State<ControlPage> {
   }
 
   Future<void> stopMotionDetection() async {
-    final uri = Uri.parse('http://127.0.0.1:8000/stop_motion_detection');
+    final uri = Uri.parse('http://10.0.2.2:8000/stop_motion_detection');
     final response = await http.get(uri);
 
     if (response.statusCode == 200) {
@@ -138,8 +119,10 @@ class _ControlPageState extends State<ControlPage> {
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          title: const Text('Alert'),
-          content: Text(message),
+
+          backgroundColor: AppColors.primary,
+          title: const Text('Alert',style: TextStyle(color: Colors.black54 ),),
+          content: Text(message,style: const TextStyle(color: Colors.black54,fontSize: 18),),
           actions: <Widget>[
             TextButton(
               child: const Text('OK'),
@@ -163,9 +146,10 @@ class _ControlPageState extends State<ControlPage> {
           if (snapshot.connectionState == ConnectionState.done) {
             return Column(
               children: [
+
                 SizedBox(
-                  height: 500,
                   width: 500,
+                  height: 600,
                   child: AspectRatio(
                     aspectRatio: _controller.value.aspectRatio,
                     child: CameraPreview(_controller),
@@ -179,7 +163,7 @@ class _ControlPageState extends State<ControlPage> {
                         startMotionDetection();
                         startSendingFrames();
                       },
-                      child: const Text('Start Motion Detection'),
+                      child: const Text('Start Detection'),
                     ),
                     const SizedBox(width: 20),
                     ElevatedButton(
@@ -187,7 +171,7 @@ class _ControlPageState extends State<ControlPage> {
                         stopMotionDetection();
                         stopSendingFrames();
                       },
-                      child: const Text('Stop Motion Detection'),
+                      child: const Text('Stop Detection'),
                     ),
                   ],
                 ),

@@ -1,4 +1,3 @@
-// CalendarPage.dart
 import 'package:flutter/material.dart';
 import 'package:senior/style/AppColors.dart';
 import 'package:table_calendar/table_calendar.dart';
@@ -21,37 +20,49 @@ class _CalendarPageState extends State<CalendarPage> {
   DateTime lastDay = DateTime(DateTime.now().year + 5);
   Map<DateTime, List<Event>> events = {};
 
-  // Get the events for each selected day
+  @override
+  void initState() {
+    super.initState();
+    _loadEventsForMonth(focusedDay);
+  }
+
   List<Event> getEventsForDay(DateTime day) {
     return events[day] ?? [];
   }
 
-  // This is so that the focused day becomes the one the user presses
-  void _selectedDay(DateTime day, DateTime focusedDay) {
-    setState(() {
-      this.focusedDay = day;
-    });
-
-    // Convert the day to a Timestamp for querying Firestore
-    Timestamp dayStart = Timestamp.fromDate(DateTime(day.year, day.month, day.day));
-    Timestamp dayEnd = Timestamp.fromDate(DateTime(day.year, day.month, day.day, 23, 59, 59));
+  void _loadEventsForMonth(DateTime day) {
+    DateTime monthStart = DateTime(day.year, day.month, 1);
+    DateTime monthEnd = DateTime(day.year, day.month + 1, 0);
 
     firestore
         .collection('events')
-        .where('Date', isGreaterThanOrEqualTo: dayStart)
-        .where('Date', isLessThanOrEqualTo: dayEnd)
+        .where('Date', isGreaterThanOrEqualTo: Timestamp.fromDate(monthStart))
+        .where('Date', isLessThanOrEqualTo: Timestamp.fromDate(monthEnd))
         .get()
         .then((snapshot) {
+      Map<DateTime, List<Event>> newEvents = {};
+      for (var doc in snapshot.docs) {
+        Event event = Event(
+          title: doc.get('Title') ?? 'No Title',
+          description: doc.get('Description') ?? 'No Description',
+          startTime: (doc.get('startTime') as Timestamp).toDate(),
+          endTime: (doc.get('endTime') as Timestamp).toDate(),
+        );
+        DateTime eventDay = DateTime(event.startTime.year, event.startTime.month, event.startTime.day);
+        if (newEvents[eventDay] == null) {
+          newEvents[eventDay] = [];
+        }
+        newEvents[eventDay]!.add(event);
+      }
       setState(() {
-        events[day] = snapshot.docs.map((doc) {
-          return Event(
-            title: doc.get('Title') ?? 'No Title',
-            description: doc.get('Description') ?? 'No Description',
-            startTime: (doc.get('startTime') as Timestamp).toDate(),
-            endTime: (doc.get('endTime') as Timestamp).toDate(),
-          );
-        }).toList();
+        events = newEvents;
       });
+    });
+  }
+
+  void _selectedDay(DateTime day, DateTime focusedDay) {
+    setState(() {
+      this.focusedDay = day;
     });
   }
 
@@ -68,7 +79,7 @@ class _CalendarPageState extends State<CalendarPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Calendar',style: TextStyle(letterSpacing: 1),),
+        title: const Text('Calendar', style: TextStyle(letterSpacing: 1)),
         centerTitle: true,
       ),
       floatingActionButton: FloatingActionButton(
@@ -91,6 +102,7 @@ class _CalendarPageState extends State<CalendarPage> {
               firstDay: firstDay,
               lastDay: lastDay,
               onDaySelected: _selectedDay,
+              onPageChanged: _loadEventsForMonth,
               startingDayOfWeek: StartingDayOfWeek.saturday,
               availableGestures: AvailableGestures.all,
               daysOfWeekStyle: const DaysOfWeekStyle(
@@ -148,25 +160,20 @@ class _CalendarPageState extends State<CalendarPage> {
                       children: [
                         Text(event.description, style: const TextStyle(color: AppColors.wt)),
                         const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Text(
-                              'Start Time: ${event.startTime.hour}:${event.startTime.minute.toString().padLeft(2, '0')} ${event.startTime.hour < 12 ? 'AM' : 'PM'}',
-                              style: const TextStyle(color: AppColors.wt),
-                            ),
-                            const SizedBox(width: 16),
-                            Text(
-                              'End Time: ${event.endTime.hour}:${event.endTime.minute.toString().padLeft(2, '0')} ${event.endTime.hour < 12 ? 'AM' : 'PM'}',
-                              style: const TextStyle(color: AppColors.wt),
-                            ),
-                          ],
+                        Text(
+                          'Start Time: ${event.startTime.hour}:${event.startTime.minute.toString().padLeft(2, '0')} ${event.startTime.hour < 12 ? 'AM' : 'PM'}',
+                          style: const TextStyle(color: AppColors.wt),
+                        ),
+                        const SizedBox(width: 16),
+                        Text(
+                          'End Time: ${event.endTime.hour}:${event.endTime.minute.toString().padLeft(2, '0')} ${event.endTime.hour < 12 ? 'AM' : 'PM'}',
+                          style: const TextStyle(color: AppColors.wt),
                         ),
                       ],
                     ),
                     trailing: IconButton(
                       icon: const Icon(Icons.edit, color: AppColors.wt),
                       onPressed: () {
-                        //final eventRef = firestore for if i ever need to do something with it
                         firestore
                             .collection('events')
                             .where('Title', isEqualTo: event.title)

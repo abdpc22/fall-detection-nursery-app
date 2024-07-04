@@ -3,22 +3,34 @@ import 'package:senior/pages/CalendarPage.dart';
 import 'package:senior/pages/ChatPage.dart';
 import '../../style/AppColors.dart';
 import '../ProfilePage.dart';
+import '../ai_page.dart';
+import 'package:camera/camera.dart';
 
 class Mpatient extends StatefulWidget {
   const Mpatient({super.key});
 
   @override
-  State<Mpatient> createState() => _DoctorPageState();
+  State<Mpatient> createState() => _MPatientPageState();
 }
 
-class _DoctorPageState extends State<Mpatient> {
+class _MPatientPageState extends State<Mpatient> {
   int selectedIndex = 2;
+  late CameraDescription _camera;
+  bool _isCameraInitialized = false;
 
-  final List<Widget> pages = [
-    const ChatPage(),
-    const CalendarPage(),
-    const ProfilePage(),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _initializeCamera();
+  }
+
+  Future<void> _initializeCamera() async {
+    final cameras = await availableCameras();
+    setState(() {
+      _camera = cameras.first;
+      _isCameraInitialized = true;
+    });
+  }
 
   void onItemTapped(int index) {
     if (index != selectedIndex) {
@@ -30,6 +42,19 @@ class _DoctorPageState extends State<Mpatient> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_isCameraInitialized) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    final List<Widget> pages = [
+      AiPage(camera: _camera),
+      const ChatPage(),
+      const CalendarPage(),
+      const ProfilePage(),
+    ];
+
     return Scaffold(
       body: pages[selectedIndex],
       bottomNavigationBar: BottomNavigationBar(
@@ -38,17 +63,17 @@ class _DoctorPageState extends State<Mpatient> {
         showSelectedLabels: false,
         unselectedItemColor: AppColors.grayy,
         selectedItemColor: AppColors.bt,
-        backgroundColor:AppColors.primary,
+        backgroundColor: AppColors.primary,
         currentIndex: selectedIndex,
         onTap: onItemTapped,
         items: const [
           BottomNavigationBarItem(
-            icon: Icon(Icons.chat),
-            label: 'chat',
-          ),
-          BottomNavigationBarItem(
             icon: Icon(Icons.person),
             label: 'AI',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.chat),
+            label: 'chat',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.add),
@@ -58,45 +83,8 @@ class _DoctorPageState extends State<Mpatient> {
             icon: Icon(Icons.person_pin),
             label: 'profile',
           ),
-
         ],
       ),
     );
   }
 }
-class CustomSearchDelegate extends SearchDelegate {
-  @override
-  List<Widget> buildActions(BuildContext context) {
-    return [
-      IconButton(
-        onPressed: () => query = '', // Clear the search query
-        icon: const Icon(Icons.clear),
-      ),
-    ];
-  }
-
-  @override
-  Widget buildLeading(BuildContext context) {
-    return IconButton(
-      onPressed: () => close(context, null),
-      icon: const Icon(Icons.arrow_back),
-    );
-  }
-
-  @override
-  Widget buildResults(BuildContext context) {
-    // Implement the search results here
-    return Center(
-      child: Text('Search Results for: $query'),
-    );
-  }
-
-  @override
-  Widget buildSuggestions(BuildContext context) {
-    // Implement the search suggestions here
-    return const Center(
-      child: Text('Search Suggestions'),
-    );
-  }
-}
-

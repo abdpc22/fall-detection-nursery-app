@@ -19,6 +19,7 @@ class _ChatPageState extends State<ChatPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      appBar: AppBar(title: Text('Chat Page'),centerTitle: true,),
       body: _buildUserList(),
     );
   }
@@ -55,8 +56,6 @@ Widget _buildUserListItem(BuildContext context ,DocumentSnapshot doc) {
         padding: const EdgeInsets.all(20),
         child: Row(
           children: [
-            ///once u get the custom pic working u put it here
-            //Image.network(data[''])
             const Icon(
               Icons.person,
               color: AppColors.wt,
@@ -70,12 +69,7 @@ Widget _buildUserListItem(BuildContext context ,DocumentSnapshot doc) {
         ),
       ),
     );
-    // return ListTile(
-    //   title:Text(data['displayName'] ?? 'name not found',style: const TextStyle(color: Colors.white),) ,
-    //   onTap: (){
-    //     Navigator.push(context,MaterialPageRoute(builder: (context) => DmPage(displayName: data['displayName'], receiver_id: data['uid'],),));
-    //   },
-    // );
+
   }
   return const SizedBox(height: 1,);
 }

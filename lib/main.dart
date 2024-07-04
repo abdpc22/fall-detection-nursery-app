@@ -1,3 +1,4 @@
+import 'package:camera/camera.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:senior/Services/auth/auth_gate.dart';
@@ -7,10 +8,17 @@ import 'package:senior/style/AppColors.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:provider/provider.dart';
 
+
+
+List<CameraDescription>? cameras;
+
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   FirebaseMessaging.onBackgroundMessage(_firebaseMessageHandler);
+  cameras = await availableCameras();
+
 //change the values in the auth service and run this once afterwards to update new fields to all existing users
  //final auth = AuthService();
  //await auth.addFieldsToExistingUsers();
@@ -24,8 +32,6 @@ Future<void> _firebaseMessageHandler(RemoteMessage message) async{
   await Firebase.initializeApp();
   print("handling message: ${message.messageId}");
 }
-
-
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
@@ -56,6 +62,7 @@ class MyApp extends StatelessWidget {
         ),
       ),
       /*
+      ///TODO: local notifications for calendar / chat restriction for who are u able to text
         admin : abd@admin.com
         doctor: oudai@doctor.com
         patient: abd@patient.com
