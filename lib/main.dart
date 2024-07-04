@@ -16,7 +16,8 @@ List<CameraDescription>? cameras;
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  FirebaseMessaging.onBackgroundMessage(_firebaseMessageHandler);
+ // FirebaseMessaging.onBackgroundMessage(_firebaseMessageHandler);
+
   cameras = await availableCameras();
 
 //change the values in the auth service and run this once afterwards to update new fields to all existing users

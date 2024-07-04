@@ -4,6 +4,8 @@ import 'package:table_calendar/table_calendar.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'AddEventPage.dart';
 import 'package:senior/component/Event.dart';
+import 'package:timezone/timezone.dart' as tz;
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 class CalendarPage extends StatefulWidget {
   const CalendarPage({super.key});
@@ -13,6 +15,7 @@ class CalendarPage extends StatefulWidget {
 }
 
 class _CalendarPageState extends State<CalendarPage> {
+  late FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin;
   FirebaseFirestore firestore = FirebaseFirestore.instance;
   CalendarFormat _calendarFormat = CalendarFormat.month;
   DateTime focusedDay = DateTime.now();
@@ -23,7 +26,34 @@ class _CalendarPageState extends State<CalendarPage> {
   @override
   void initState() {
     super.initState();
+    initlizeNotifications();
     _loadEventsForMonth(focusedDay);
+
+  }
+
+
+
+  void initlizeNotifications(){
+    flutterLocalNotificationsPlugin = new FlutterLocalNotificationsPlugin();
+    const AndroidInitializationSettings initializationSettingsAndroid =
+    AndroidInitializationSettings('@mipmap/ic_launcher');
+
+    const InitializationSettings initializationSettings = InitializationSettings(
+      android: initializationSettingsAndroid,
+    );
+    flutterLocalNotificationsPlugin.initialize(initializationSettings, onDidReceiveNotificationResponse: (details) async {
+      ///TODO:
+    },);
+    flutterLocalNotificationsPlugin.initialize(
+      initializationSettings,
+      onDidReceiveNotificationResponse: (NotificationResponse response) async {
+        // Handle notification tapped logic here
+        if (response.payload != null) {
+          // Handle your payload here
+        }
+      },
+    );
+
   }
 
   List<Event> getEventsForDay(DateTime day) {
@@ -59,6 +89,43 @@ class _CalendarPageState extends State<CalendarPage> {
       });
     });
   }
+
+
+  void _scheduleNotification(Event event, String reminder) {
+    DateTime scheduledNotificationDateTime;
+
+    switch (reminder) {
+      case '1 min before':
+        scheduledNotificationDateTime = event.startTime.subtract(Duration(minutes: 1));
+        break;
+      case '30 min before':
+        scheduledNotificationDateTime = event.startTime.subtract(Duration(minutes: 30));
+        break;
+      case '1 hour before':
+        scheduledNotificationDateTime = event.startTime.subtract(Duration(hours: 1));
+        break;
+      case '1 day before':
+        scheduledNotificationDateTime = event.startTime.subtract(Duration(days: 1));
+        break;
+      default:
+        scheduledNotificationDateTime = event.startTime;
+    }
+
+    var androidPlatformChannelSpecifics = const AndroidNotificationDetails(
+      'your channel id',
+      'your channel name',
+      importance: Importance.max,
+      priority: Priority.high,
+      ticker: 'ticker',
+    );
+    var platformChannelSpecifics = NotificationDetails(
+      android: androidPlatformChannelSpecifics,
+    );
+
+    
+  }
+
+
 
   void _selectedDay(DateTime day, DateTime focusedDay) {
     setState(() {

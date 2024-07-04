@@ -176,13 +176,19 @@ class _AddEventPageState extends State<AddEventPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TextField(
+              TextFormField(
                 controller: Titlec,
                 decoration: const InputDecoration(
                   labelStyle: TextStyle(color: AppColors.bt),
                   labelText: 'Event Name',
                 ),
                 style: const TextStyle(color: AppColors.wt),
+                validator: (value) {
+                  if (value == null || value.isEmpty) {
+                    return 'Please enter a title';
+                  }
+                  return null;
+                },
               ),
               const SizedBox(height: 16.0),
               TextField(
@@ -192,6 +198,7 @@ class _AddEventPageState extends State<AddEventPage> {
                   labelText: 'Description',
                 ),
                 style: const TextStyle(color: AppColors.wt),
+
               ),
               const SizedBox(height: 16.0),
               TextField(
@@ -270,7 +277,7 @@ class _AddEventPageState extends State<AddEventPage> {
                         selectedReminder = newValue!;
                       });
                     },
-                    items: <String>['1 min before', '5 mins before', '15 mins before', '30 mins before']
+                    items: <String>['1 min before', '5 mins before', '30 mins before', '1 hour before','1 day before']
                         .map<DropdownMenuItem<String>>((String value) {
                       return DropdownMenuItem<String>(
                         value: value,
