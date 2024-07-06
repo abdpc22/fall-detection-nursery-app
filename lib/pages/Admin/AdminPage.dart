@@ -17,6 +17,7 @@ class _MadminState extends State<Madmin> {
 
   final List<Widget> _pages = [
     DocGridView(),
+    const Placeholder(),
     PatientGridView(),
     AddUserPage(),
     const ProfilePage(),
@@ -50,16 +51,20 @@ class _MadminState extends State<Madmin> {
           onTap: _onItemTapped,
           items: const [
             BottomNavigationBarItem(
-                icon: Icon(Icons.chat),
-                label: 'chat',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.person),
+              icon: Icon(Icons.chat),
               label: 'doc',
             ),
             BottomNavigationBarItem(
+                icon: Icon(Icons.chat),
+                label: 'careTaker',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.person),
+              label: 'patient',
+            ),
+            BottomNavigationBarItem(
               icon: Icon(Icons.add),
-              label: 'caretaker',
+              label: 'add user',
             ),
             BottomNavigationBarItem(
               icon: Icon(Icons.person_pin),

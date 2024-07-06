@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:senior/pages/ChatPage.dart';
 import '../../style/AppColors.dart';
 import '../ProfilePage.dart';
 import 'DocGridView.dart';
@@ -14,8 +15,8 @@ class _DoctorPageState extends State<Mdoctor> {
   int selectedIndex = 0;
 
   final List<Widget> pages = [
+    const ChatPage(role: "doctor"),
     DocGridView(),
-    const Placeholder(),
     PatientGridView(),
     const ProfilePage(),
   ];
@@ -52,7 +53,7 @@ class _DoctorPageState extends State<Mdoctor> {
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.add),
-            label: 'caretaker',
+            label: 'patients',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.person_pin),

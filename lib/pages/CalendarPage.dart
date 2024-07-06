@@ -1,11 +1,13 @@
-import 'package:flutter/material.dart';
-import 'package:senior/style/AppColors.dart';
-import 'package:table_calendar/table_calendar.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:table_calendar/table_calendar.dart';
+import 'package:senior/style/AppColors.dart';
+import '../Services/auth/auth_services.dart';
 import 'AddEventPage.dart';
 import 'package:senior/component/Event.dart';
-import 'package:timezone/timezone.dart' as tz;
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+// Import AuthService
 
 class CalendarPage extends StatefulWidget {
   const CalendarPage({super.key});
@@ -15,8 +17,6 @@ class CalendarPage extends StatefulWidget {
 }
 
 class _CalendarPageState extends State<CalendarPage> {
-  late FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin;
-  FirebaseFirestore firestore = FirebaseFirestore.instance;
   CalendarFormat _calendarFormat = CalendarFormat.month;
   DateTime focusedDay = DateTime.now();
   DateTime firstDay = DateTime(DateTime.now().year);
@@ -26,110 +26,65 @@ class _CalendarPageState extends State<CalendarPage> {
   @override
   void initState() {
     super.initState();
-    initlizeNotifications();
-    _loadEventsForMonth(focusedDay);
-
+    _loadEvents();
   }
 
+  Future<void> _loadEvents() async {
+    AuthService authService = Provider.of<AuthService>(context, listen: false);
+    User? currentUser = authService.currentUser;
+    if (currentUser == null) return;
 
+    String role = await authService.getCurrentUserRole() ?? 'patient';
+    List<String> assignedDoctors = [];
 
-  void initlizeNotifications(){
-    flutterLocalNotificationsPlugin = new FlutterLocalNotificationsPlugin();
-    const AndroidInitializationSettings initializationSettingsAndroid =
-    AndroidInitializationSettings('@mipmap/ic_launcher');
+    if (role == 'caretaker') {
+      assignedDoctors = await authService.getSupervisedPatients(currentUser.uid) ?? [];
+    } else {
+      assignedDoctors = [currentUser.uid];
+    }
 
-    const InitializationSettings initializationSettings = InitializationSettings(
-      android: initializationSettingsAndroid,
-    );
-    flutterLocalNotificationsPlugin.initialize(initializationSettings, onDidReceiveNotificationResponse: (details) async {
-      ///TODO:
-    },);
-    flutterLocalNotificationsPlugin.initialize(
-      initializationSettings,
-      onDidReceiveNotificationResponse: (NotificationResponse response) async {
-        // Handle notification tapped logic here
-        if (response.payload != null) {
-          // Handle your payload here
-        }
-      },
-    );
+    Map<DateTime, List<Event>> newEvents = await authService.getEventsForUsers(assignedDoctors);
 
-  }
-
-  List<Event> getEventsForDay(DateTime day) {
-    return events[day] ?? [];
-  }
-
-  void _loadEventsForMonth(DateTime day) {
-    DateTime monthStart = DateTime(day.year, day.month, 1);
-    DateTime monthEnd = DateTime(day.year, day.month + 1, 0);
-
-    firestore
-        .collection('events')
-        .where('Date', isGreaterThanOrEqualTo: Timestamp.fromDate(monthStart))
-        .where('Date', isLessThanOrEqualTo: Timestamp.fromDate(monthEnd))
-        .get()
-        .then((snapshot) {
-      Map<DateTime, List<Event>> newEvents = {};
-      for (var doc in snapshot.docs) {
-        Event event = Event(
-          title: doc.get('Title') ?? 'No Title',
-          description: doc.get('Description') ?? 'No Description',
-          startTime: (doc.get('startTime') as Timestamp).toDate(),
-          endTime: (doc.get('endTime') as Timestamp).toDate(),
-        );
-        DateTime eventDay = DateTime(event.startTime.year, event.startTime.month, event.startTime.day);
-        if (newEvents[eventDay] == null) {
-          newEvents[eventDay] = [];
-        }
-        newEvents[eventDay]!.add(event);
-      }
-      setState(() {
-        events = newEvents;
-      });
+    setState(() {
+      events = newEvents;
     });
   }
 
-
-  void _scheduleNotification(Event event, String reminder) {
-    DateTime scheduledNotificationDateTime;
-
-    switch (reminder) {
-      case '1 min before':
-        scheduledNotificationDateTime = event.startTime.subtract(Duration(minutes: 1));
-        break;
-      case '30 min before':
-        scheduledNotificationDateTime = event.startTime.subtract(Duration(minutes: 30));
-        break;
-      case '1 hour before':
-        scheduledNotificationDateTime = event.startTime.subtract(Duration(hours: 1));
-        break;
-      case '1 day before':
-        scheduledNotificationDateTime = event.startTime.subtract(Duration(days: 1));
-        break;
-      default:
-        scheduledNotificationDateTime = event.startTime;
-    }
-
-    var androidPlatformChannelSpecifics = const AndroidNotificationDetails(
-      'your channel id',
-      'your channel name',
-      importance: Importance.max,
-      priority: Priority.high,
-      ticker: 'ticker',
-    );
-    var platformChannelSpecifics = NotificationDetails(
-      android: androidPlatformChannelSpecifics,
-    );
-
-    
+  // Get the events for each selected day
+  List<Event> getEventsForDay(DateTime day) {
+    return events[DateTime(day.year, day.month, day.day)] ?? [];
   }
 
-
-
+  // This is so that the focused day becomes the one the user presses
   void _selectedDay(DateTime day, DateTime focusedDay) {
     setState(() {
       this.focusedDay = day;
+    });
+
+    _loadEventsForDay(day);
+  }
+
+  Future<void> _loadEventsForDay(DateTime day) async {
+    AuthService authService = Provider.of<AuthService>(context, listen: false);
+    User? currentUser = authService.currentUser;
+    if (currentUser == null) return;
+
+    String role = await authService.getCurrentUserRole() ?? 'patient';
+    List<String> assignedDoctors = [];
+
+    if (role == 'caretaker') {
+      assignedDoctors = await authService.getSupervisedPatients(currentUser.uid) ?? [];
+    } else {
+      assignedDoctors = [currentUser.uid];
+    }
+
+    Timestamp dayStart = Timestamp.fromDate(DateTime(day.year, day.month, day.day));
+    Timestamp dayEnd = Timestamp.fromDate(DateTime(day.year, day.month, day.day, 23, 59, 59));
+
+    Map<DateTime, List<Event>> newEvents = await authService.getEventsForDay(dayStart, dayEnd, assignedDoctors);
+
+    setState(() {
+      events[day] = newEvents[day] ?? [];
     });
   }
 
@@ -139,7 +94,20 @@ class _CalendarPageState extends State<CalendarPage> {
       MaterialPageRoute(
         builder: (context) => AddEventPage(event: event, eventRef: eventRef),
       ),
-    );
+    ).then((_) {
+      _loadEvents(); // Reload events when returning from AddEventPage
+    });
+  }
+
+  void _navigateToAddEventPage() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const AddEventPage(),
+      ),
+    ).then((_) {
+      _loadEvents(); // Reload events when returning from AddEventPage
+    });
   }
 
   @override
@@ -151,12 +119,7 @@ class _CalendarPageState extends State<CalendarPage> {
       ),
       floatingActionButton: FloatingActionButton(
         elevation: 20,
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => const AddEventPage(),
-          ),
-        ),
+        onPressed: _navigateToAddEventPage,
         backgroundColor: AppColors.bt,
         child: const Icon(Icons.add, color: Colors.black),
       ),
@@ -169,7 +132,6 @@ class _CalendarPageState extends State<CalendarPage> {
               firstDay: firstDay,
               lastDay: lastDay,
               onDaySelected: _selectedDay,
-              onPageChanged: _loadEventsForMonth,
               startingDayOfWeek: StartingDayOfWeek.saturday,
               availableGestures: AvailableGestures.all,
               daysOfWeekStyle: const DaysOfWeekStyle(
@@ -215,7 +177,7 @@ class _CalendarPageState extends State<CalendarPage> {
             const Divider(color: AppColors.primary, thickness: 1),
             SizedBox(
               width: double.infinity,
-              height: 200,
+              height: 230,
               child: ListView.builder(
                 itemCount: getEventsForDay(focusedDay).length,
                 itemBuilder: (context, index) {
@@ -225,7 +187,7 @@ class _CalendarPageState extends State<CalendarPage> {
                     subtitle: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(event.description, style: const TextStyle(color: AppColors.wt)),
+                        Text("Description: ${event.description}", style: const TextStyle(color: AppColors.wt)),
                         const SizedBox(height: 4),
                         Text(
                           'Start Time: ${event.startTime.hour}:${event.startTime.minute.toString().padLeft(2, '0')} ${event.startTime.hour < 12 ? 'AM' : 'PM'}',
@@ -241,16 +203,11 @@ class _CalendarPageState extends State<CalendarPage> {
                     trailing: IconButton(
                       icon: const Icon(Icons.edit, color: AppColors.wt),
                       onPressed: () {
-                        firestore
-                            .collection('events')
-                            .where('Title', isEqualTo: event.title)
-                            .where('Description', isEqualTo: event.description)
-                            .where('startTime', isEqualTo: Timestamp.fromDate(event.startTime))
-                            .where('endTime', isEqualTo: Timestamp.fromDate(event.endTime))
-                            .get()
-                            .then((snapshot) {
-                          if (snapshot.docs.isNotEmpty) {
-                            _editEvent(event, snapshot.docs.first.reference);
+                        Provider.of<AuthService>(context, listen: false)
+                            .findEventByDetails(event)
+                            .then((eventRef) {
+                          if (eventRef != null) {
+                            _editEvent(event, eventRef);
                           }
                         });
                       },

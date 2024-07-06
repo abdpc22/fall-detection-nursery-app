@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:senior/Services/auth/auth_services.dart';
+import 'package:senior/pages/CareTaker/CaretakerPage.dart';
 import '../../pages/Admin/AdminPage.dart';
 import '../../pages/doctor/DoctorPage.dart';
 import '../../pages/patient/PatientPage.dart';
@@ -32,7 +33,7 @@ class AuthGate extends StatelessWidget {
                   } else if (role == 'patient') {
                     return const Mpatient(); // Navigate to PatientPage
                   } else if (role == 'caretaker') {
-                    return const Placeholder(); // Navigate to CareTakerPage
+                    return const Mcaretaker(); // Navigate to CareTakerPage
                   } else {
                     return const Center(child: Text('Invalid Role'));
                   }

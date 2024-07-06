@@ -77,6 +77,7 @@ class _SignUpPageState extends State<SignUpPage> {
                   child: TextButton(
                       onPressed: () {
                         ///TODO:to do forget password
+                        // decided on not doing it as it would mean that we have to fill the database with real Gmail/hotmail accounts
                       },
                       style: TextButton.styleFrom(
                         foregroundColor: Colors.white,

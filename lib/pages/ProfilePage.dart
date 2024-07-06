@@ -26,7 +26,7 @@ class _ProfilePageState extends State<ProfilePage> {
     super.initState();
     _loadProfileImage();
   }
-
+  //simply gets the profile image url from the firebase document
   Future<void> _loadProfileImage() async {
     User? user = _authService.currentUser;
     if (user != null) {
@@ -37,6 +37,7 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
+  //a way for user to take a photo for his profile picture (the ratio is bad on the emulator but it works if u decide to install the app on phone)
   Future<void> _pickImage(ImageSource source) async {
     final pickedFile = await ImagePicker().pickImage(source: source);
 
@@ -48,6 +49,7 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
+  // uploading image from device storage to use as a profile picture
   Future<void> _uploadImage() async {
     try {
       if (_image == null) return;
@@ -97,7 +99,7 @@ class _ProfilePageState extends State<ProfilePage> {
     if (user != null) {
       DocumentSnapshot userDoc = await _authService.getUserDocument(user.uid);
       final role = userDoc['role'];
-
+      //simply to link the info thats on the screen depending on if the user is a doctor / patient
       if (role == 'doctor') {
         Navigator.of(context).push(MaterialPageRoute(builder: (context) => DoctorInfo(uid: _authService.currentUser!.uid,isfromprofile: true,)));
       } else {
@@ -123,7 +125,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 radius: 75,
                 backgroundImage: _imageUrl != null
                     ? NetworkImage(_imageUrl!)
-                    : const AssetImage("assets/img/defaultpic.jpg") as ImageProvider,
+                    : const AssetImage("assets/img/ogskel2.png") as ImageProvider,
               ),
             ),
             const SizedBox(height: 10),

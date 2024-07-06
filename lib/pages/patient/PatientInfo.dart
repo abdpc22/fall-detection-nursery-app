@@ -9,14 +9,29 @@ import 'package:senior/pages/doctor/DocGridView.dart'; // Import the DocGridView
 class PatientInfo extends StatefulWidget {
   final String uid;
   final bool isfromprofile;
-
   PatientInfo({super.key, required this.uid, this.isfromprofile = false});
 
   @override
   State<PatientInfo> createState() => _PatientInfoState();
 }
-
 class _PatientInfoState extends State<PatientInfo> {
+  String? curruserrole;
+
+  @override
+  void initState() {
+    super.initState();
+    _getrole();
+  }
+
+  Future<void> _getrole() async{
+    final auth = Provider.of<AuthService>(context,listen: false);
+    String? role = await auth.getCurrentUserRole();
+    setState(() {
+      curruserrole = role;
+    });
+
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthService>(context);
@@ -36,7 +51,7 @@ class _PatientInfoState extends State<PatientInfo> {
               icon: const Icon(Icons.edit),
             ),
           // Add "Assign" button for admin
-          if (auth.currentUser?.displayName == "abd") // Replace with your admin check logic
+          if (curruserrole == "admin") // Replace with your admin check logic
             IconButton(
               onPressed: () async {
                 final selectedDoctorUid = await Navigator.push(

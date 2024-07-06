@@ -8,6 +8,8 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:http/http.dart' as http;
 
+import '../../component/Event.dart';
+
 const serverkey = '''''';
 
 
@@ -367,5 +369,61 @@ class AuthService extends ChangeNotifier {
       }
     }
   }
-}
 
+  Future<Map<DateTime, List<Event>>> getEventsForUsers(List<String> userUids) async {
+    Map<DateTime, List<Event>> events = {};
+
+    for (String uid in userUids) {
+      QuerySnapshot snapshot = await _firestore.collection('events')
+          .where('userUid', isEqualTo: uid)
+          .get();
+
+      for (var doc in snapshot.docs) {
+        DateTime eventDate = (doc['startTime'] as Timestamp).toDate();
+        DateTime eventDay = DateTime(eventDate.year, eventDate.month, eventDate.day);
+
+        events.putIfAbsent(eventDay, () => []);
+        events[eventDay]!.add(Event.fromDocument(doc));
+      }
+    }
+
+    return events;
+  }
+
+  Future<Map<DateTime, List<Event>>> getEventsForDay(Timestamp dayStart, Timestamp dayEnd, List<String> userUids) async {
+    Map<DateTime, List<Event>> events = {};
+
+    for (String uid in userUids) {
+      QuerySnapshot snapshot = await _firestore.collection('events')
+          .where('userUid', isEqualTo: uid)
+          .where('startTime', isGreaterThanOrEqualTo: dayStart)
+          .where('endTime', isLessThanOrEqualTo: dayEnd)
+          .get();
+
+      for (var doc in snapshot.docs) {
+        DateTime eventDate = (doc['startTime'] as Timestamp).toDate();
+        DateTime eventDay = DateTime(eventDate.year, eventDate.month, eventDate.day);
+
+        events.putIfAbsent(eventDay, () => []);
+        events[eventDay]!.add(Event.fromDocument(doc));
+      }
+    }
+
+    return events;
+  }
+
+  Future<DocumentReference?> findEventByDetails(Event event) async {
+    QuerySnapshot snapshot = await _firestore.collection('events')
+        .where('title', isEqualTo: event.title)
+        .where('description', isEqualTo: event.description)
+        .where('startTime', isEqualTo: Timestamp.fromDate(event.startTime))
+        .where('endTime', isEqualTo: Timestamp.fromDate(event.endTime))
+        .get();
+
+    if (snapshot.docs.isNotEmpty) {
+      return snapshot.docs.first.reference;
+    }
+
+    return null;
+  }
+}

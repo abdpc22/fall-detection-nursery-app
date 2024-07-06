@@ -10,6 +10,7 @@ class VideoCallScreen extends StatefulWidget {
 
 class _VideoCallScreenState extends State<VideoCallScreen> {
   final AgoraClient _client = AgoraClient(
+    // we used a static channel for demo purposes
     agoraConnectionData: AgoraConnectionData(
       appId: '2dea5278f9a3481987e85487bbd12199',
       channelName: 'video',

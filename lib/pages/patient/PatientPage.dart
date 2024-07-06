@@ -50,7 +50,7 @@ class _MPatientPageState extends State<Mpatient> {
 
     final List<Widget> pages = [
       AiPage(camera: _camera),
-      const ChatPage(),
+      const ChatPage(role: "patient",),
       const CalendarPage(),
       const ProfilePage(),
     ];

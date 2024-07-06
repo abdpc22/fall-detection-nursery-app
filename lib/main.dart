@@ -1,6 +1,6 @@
 import 'package:camera/camera.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
+import 'package:senior/Services/Notification/Notification.dart';
 import 'package:senior/Services/auth/auth_gate.dart';
 import 'package:senior/Services/auth/auth_services.dart';
 import 'package:senior/firebase_options.dart';
@@ -16,9 +16,14 @@ List<CameraDescription>? cameras;
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
- // FirebaseMessaging.onBackgroundMessage(_firebaseMessageHandler);
 
   cameras = await availableCameras();
+  final notificationService = NotificationService();
+  await notificationService.requestNotificationPermission();
+  await notificationService.init();
+
+
+
 
 //change the values in the auth service and run this once afterwards to update new fields to all existing users
  //final auth = AuthService();
@@ -29,10 +34,16 @@ void main() async {
     child: const MyApp(),
   ));
 }
+
+
+//firebase messaging code
+/*
+FirebaseMessaging.onBackgroundMessage(_firebaseMessageHandler);
 Future<void> _firebaseMessageHandler(RemoteMessage message) async{
   await Firebase.initializeApp();
   print("handling message: ${message.messageId}");
 }
+*/
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
