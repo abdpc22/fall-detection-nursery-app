@@ -1,27 +1,46 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:table_calendar/table_calendar.dart';
-import 'package:senior/style/AppColors.dart';
 import '../Services/auth/auth_services.dart';
+import '../Services/event/event_service.dart';
+import '../component/Event.dart';
+import '../style/AppColors.dart';
+import '../utils/helpers.dart';
 import 'AddEventPage.dart';
-import 'package:senior/component/Event.dart';
-// Import AuthService
 
+/// Month calendar with the events of one day listed underneath.
+///
+///  - [patientIds] == null: the signed-in patient's own calendar
+///  - otherwise:            the calendar(s) of those patients (caretaker view)
+///
+/// Only the visible month (plus the spill-over days) is loaded, and it is
+/// loaded again only when the user changes month or edits an event.
 class CalendarPage extends StatefulWidget {
-  const CalendarPage({super.key});
+  final List<String>? patientIds;
+
+  /// uid -> name, shown on each event when several patients share the calendar.
+  final Map<String, String> patientNames;
+
+  const CalendarPage({super.key, this.patientIds, this.patientNames = const {}});
 
   @override
   State<CalendarPage> createState() => _CalendarPageState();
 }
 
 class _CalendarPageState extends State<CalendarPage> {
-  CalendarFormat _calendarFormat = CalendarFormat.month;
-  DateTime focusedDay = DateTime.now();
-  DateTime firstDay = DateTime(DateTime.now().year);
-  DateTime lastDay = DateTime(DateTime.now().year + 5);
-  Map<DateTime, List<Event>> events = {};
+  late final EventService _service = context.read<EventService>();
+  late final List<String> _patientIds =
+      widget.patientIds ?? [context.read<AuthService>().currentUser!.uid];
+
+  CalendarFormat _format = CalendarFormat.month;
+  DateTime _focusedDay = DateTime.now();
+  DateTime _selectedDay = DateTime.now();
+  Map<DateTime, List<Event>> _eventsByDay = {};
+  bool _loading = false;
+
+  /// New events can only be added when it is clear whose calendar it is.
+  String? get _addTarget => _patientIds.length == 1 ? _patientIds.first : null;
 
   @override
   void initState() {
@@ -29,195 +48,147 @@ class _CalendarPageState extends State<CalendarPage> {
     _loadEvents();
   }
 
+  DateTime _dayKey(DateTime d) => DateTime(d.year, d.month, d.day);
+
+  /// Loads the focused month, plus a week either side because the grid also
+  /// shows a few days of the neighbouring months.
   Future<void> _loadEvents() async {
-    AuthService authService = Provider.of<AuthService>(context, listen: false);
-    User? currentUser = authService.currentUser;
-    if (currentUser == null) return;
+    setState(() => _loading = true);
+    try {
+      final from = DateTime(_focusedDay.year, _focusedDay.month, 1).subtract(const Duration(days: 7));
+      final to = DateTime(_focusedDay.year, _focusedDay.month + 1, 1).add(const Duration(days: 7));
+      final events = await _service.getEvents(patientIds: _patientIds, from: from, to: to);
 
-    String role = await authService.getCurrentUserRole() ?? 'patient';
-    List<String> assignedDoctors = [];
-
-    if (role == 'caretaker') {
-      assignedDoctors = await authService.getSupervisedPatients(currentUser.uid) ?? [];
-    } else {
-      assignedDoctors = [currentUser.uid];
+      final grouped = <DateTime, List<Event>>{};
+      for (final e in events) {
+        grouped.putIfAbsent(_dayKey(e.startTime), () => []).add(e);
+      }
+      if (mounted) setState(() => _eventsByDay = grouped);
+    } catch (e) {
+      if (mounted) showSnack(context, 'Could not load events: $e');
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
-
-    Map<DateTime, List<Event>> newEvents = await authService.getEventsForUsers(assignedDoctors);
-
-    setState(() {
-      events = newEvents;
-    });
   }
 
-  // Get the events for each selected day
-  List<Event> getEventsForDay(DateTime day) {
-    return events[DateTime(day.year, day.month, day.day)] ?? [];
-  }
+  List<Event> _eventsFor(DateTime day) => _eventsByDay[_dayKey(day)] ?? [];
 
-  // This is so that the focused day becomes the one the user presses
-  void _selectedDay(DateTime day, DateTime focusedDay) {
-    setState(() {
-      this.focusedDay = day;
-    });
-
-    _loadEventsForDay(day);
-  }
-
-  Future<void> _loadEventsForDay(DateTime day) async {
-    AuthService authService = Provider.of<AuthService>(context, listen: false);
-    User? currentUser = authService.currentUser;
-    if (currentUser == null) return;
-
-    String role = await authService.getCurrentUserRole() ?? 'patient';
-    List<String> assignedDoctors = [];
-
-    if (role == 'caretaker') {
-      assignedDoctors = await authService.getSupervisedPatients(currentUser.uid) ?? [];
-    } else {
-      assignedDoctors = [currentUser.uid];
-    }
-
-    Timestamp dayStart = Timestamp.fromDate(DateTime(day.year, day.month, day.day));
-    Timestamp dayEnd = Timestamp.fromDate(DateTime(day.year, day.month, day.day, 23, 59, 59));
-
-    Map<DateTime, List<Event>> newEvents = await authService.getEventsForDay(dayStart, dayEnd, assignedDoctors);
-
-    setState(() {
-      events[day] = newEvents[day] ?? [];
-    });
-  }
-
-  void _editEvent(Event event, DocumentReference eventRef) {
-    Navigator.push(
+  Future<void> _openEditor({Event? event}) async {
+    final changed = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (context) => AddEventPage(event: event, eventRef: eventRef),
+        builder: (_) => AddEventPage(event: event, patientId: _addTarget),
       ),
-    ).then((_) {
-      _loadEvents(); // Reload events when returning from AddEventPage
-    });
-  }
-
-  void _navigateToAddEventPage() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const AddEventPage(),
-      ),
-    ).then((_) {
-      _loadEvents(); // Reload events when returning from AddEventPage
-    });
+    );
+    if (changed == true) _loadEvents();
   }
 
   @override
   Widget build(BuildContext context) {
+    final selectedEvents = _eventsFor(_selectedDay);
+    final timeFormat = DateFormat('h:mm a');
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Calendar', style: TextStyle(letterSpacing: 1)),
         centerTitle: true,
+        actions: [
+          // events are loaded once per month, so offer a manual reload
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: _loading ? null : _loadEvents,
+          ),
+        ],
       ),
-      floatingActionButton: FloatingActionButton(
-        elevation: 20,
-        onPressed: _navigateToAddEventPage,
-        backgroundColor: AppColors.bt,
-        child: const Icon(Icons.add, color: Colors.black),
+      floatingActionButton: _addTarget == null
+          ? null
+          : FloatingActionButton(
+              elevation: 20,
+              onPressed: _openEditor,
+              backgroundColor: AppColors.bt,
+              child: const Icon(Icons.add, color: Colors.black),
+            ),
+      body: Column(
+        children: [
+          _buildCalendar(),
+          if (_loading) const LinearProgressIndicator(minHeight: 2),
+          const Divider(color: AppColors.primary, thickness: 1),
+          Expanded(
+            child: selectedEvents.isEmpty
+                ? const Center(child: Text('No events on this day'))
+                : ListView.builder(
+                    itemCount: selectedEvents.length,
+                    itemBuilder: (context, i) => _buildEventTile(selectedEvents[i], timeFormat),
+                  ),
+          ),
+        ],
       ),
-      body: SingleChildScrollView(
-        child: Column(
-          children: [
-            TableCalendar(
-              selectedDayPredicate: (day) => isSameDay(day, focusedDay),
-              focusedDay: focusedDay,
-              firstDay: firstDay,
-              lastDay: lastDay,
-              onDaySelected: _selectedDay,
-              startingDayOfWeek: StartingDayOfWeek.saturday,
-              availableGestures: AvailableGestures.all,
-              daysOfWeekStyle: const DaysOfWeekStyle(
-                weekendStyle: TextStyle(
-                  color: AppColors.txt,
-                ),
-                weekdayStyle: TextStyle(
-                  color: AppColors.bt,
-                ),
-              ),
-              headerStyle: HeaderStyle(
-                formatButtonShowsNext: false,
-                formatButtonTextStyle: const TextStyle(color: AppColors.bt),
-                formatButtonDecoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(15),
-                  border: Border.all(color: AppColors.bt),
-                ),
-                titleTextStyle: const TextStyle(color: AppColors.bt),
-                rightChevronIcon: const Icon(
-                  Icons.arrow_forward_ios_outlined,
-                  color: AppColors.bt,
-                  size: 12,
-                ),
-                leftChevronIcon: const Icon(
-                  Icons.arrow_back_ios_outlined,
-                  color: AppColors.bt,
-                  size: 12,
-                ),
-                headerMargin: const EdgeInsets.symmetric(horizontal: 40),
-                titleCentered: true,
-              ),
-              calendarStyle: const CalendarStyle(
-                weekendTextStyle: TextStyle(color: AppColors.txt),
-                defaultTextStyle: TextStyle(color: AppColors.bt),
-              ),
-              calendarFormat: _calendarFormat,
-              onFormatChanged: (format) {
-                setState(() {
-                  _calendarFormat = format;
-                });
-              },
-            ),
-            const Divider(color: AppColors.primary, thickness: 1),
-            SizedBox(
-              width: double.infinity,
-              height: 230,
-              child: ListView.builder(
-                itemCount: getEventsForDay(focusedDay).length,
-                itemBuilder: (context, index) {
-                  final event = getEventsForDay(focusedDay)[index];
-                  return ListTile(
-                    title: Text(event.title, style: const TextStyle(color: AppColors.wt, fontSize: 20)),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text("Description: ${event.description}", style: const TextStyle(color: AppColors.wt)),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Start Time: ${event.startTime.hour}:${event.startTime.minute.toString().padLeft(2, '0')} ${event.startTime.hour < 12 ? 'AM' : 'PM'}',
-                          style: const TextStyle(color: AppColors.wt),
-                        ),
-                        const SizedBox(width: 16),
-                        Text(
-                          'End Time: ${event.endTime.hour}:${event.endTime.minute.toString().padLeft(2, '0')} ${event.endTime.hour < 12 ? 'AM' : 'PM'}',
-                          style: const TextStyle(color: AppColors.wt),
-                        ),
-                      ],
-                    ),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.edit, color: AppColors.wt),
-                      onPressed: () {
-                        Provider.of<AuthService>(context, listen: false)
-                            .findEventByDetails(event)
-                            .then((eventRef) {
-                          if (eventRef != null) {
-                            _editEvent(event, eventRef);
-                          }
-                        });
-                      },
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
+    );
+  }
+
+  Widget _buildEventTile(Event event, DateFormat timeFormat) {
+    const style = TextStyle(color: AppColors.wt);
+    final patientName = widget.patientNames[event.patientId];
+    return ListTile(
+      title: Text(event.title, style: const TextStyle(color: AppColors.wt, fontSize: 20)),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_patientIds.length > 1 && patientName != null)
+            Text('Patient: $patientName', style: style),
+          if (event.description.isNotEmpty) Text('Description: ${event.description}', style: style),
+          if (event.location.isNotEmpty) Text('Location: ${event.location}', style: style),
+          const SizedBox(height: 4),
+          Text('Start Time: ${timeFormat.format(event.startTime)}', style: style),
+          Text('End Time: ${timeFormat.format(event.endTime)}', style: style),
+        ],
+      ),
+      trailing: IconButton(
+        icon: const Icon(Icons.edit, color: AppColors.wt),
+        onPressed: () => _openEditor(event: event),
+      ),
+    );
+  }
+
+  Widget _buildCalendar() {
+    return TableCalendar<Event>(
+      selectedDayPredicate: (day) => isSameDay(day, _selectedDay),
+      focusedDay: _focusedDay,
+      firstDay: DateTime(DateTime.now().year),
+      lastDay: DateTime(DateTime.now().year + 5),
+      eventLoader: _eventsFor, // the little dots under days that have events
+      onDaySelected: (selected, focused) => setState(() {
+        _selectedDay = selected;
+        _focusedDay = focused;
+      }),
+      onPageChanged: (focused) {
+        _focusedDay = focused;
+        _loadEvents();
+      },
+      startingDayOfWeek: StartingDayOfWeek.saturday,
+      availableGestures: AvailableGestures.all,
+      calendarFormat: _format,
+      onFormatChanged: (format) => setState(() => _format = format),
+      daysOfWeekStyle: const DaysOfWeekStyle(
+        weekendStyle: TextStyle(color: AppColors.txt),
+        weekdayStyle: TextStyle(color: AppColors.bt),
+      ),
+      headerStyle: HeaderStyle(
+        formatButtonShowsNext: false,
+        formatButtonTextStyle: const TextStyle(color: AppColors.bt),
+        formatButtonDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(color: AppColors.bt),
         ),
+        titleTextStyle: const TextStyle(color: AppColors.bt),
+        rightChevronIcon: const Icon(Icons.arrow_forward_ios_outlined, color: AppColors.bt, size: 12),
+        leftChevronIcon: const Icon(Icons.arrow_back_ios_outlined, color: AppColors.bt, size: 12),
+        headerMargin: const EdgeInsets.symmetric(horizontal: 40),
+        titleCentered: true,
+      ),
+      calendarStyle: const CalendarStyle(
+        weekendTextStyle: TextStyle(color: AppColors.txt),
+        defaultTextStyle: TextStyle(color: AppColors.bt),
       ),
     );
   }

@@ -1,90 +1,69 @@
+import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
-import 'package:senior/pages/CalendarPage.dart';
-import 'package:senior/pages/ChatPage.dart';
-import '../../style/AppColors.dart';
+import '../../component/RoleShell.dart';
+import '../../utils/helpers.dart';
+import '../CalendarPage.dart';
+import '../ChatPage.dart';
 import '../ProfilePage.dart';
 import '../ai_page.dart';
-import 'package:camera/camera.dart';
 
-class Mpatient extends StatefulWidget {
+/// Patient home: AI motion detection, chat, calendar, profile.
+/// Opens on the calendar tab.
+class Mpatient extends StatelessWidget {
   const Mpatient({super.key});
 
   @override
-  State<Mpatient> createState() => _MPatientPageState();
+  Widget build(BuildContext context) {
+    return const RoleShell(
+      initialIndex: 2,
+      pages: [
+        _AiTab(),
+        ChatPage(),
+        CalendarPage(),
+        ProfilePage(),
+      ],
+      items: [
+        BottomNavigationBarItem(icon: Icon(Icons.person_2), label: 'AI'),
+        BottomNavigationBarItem(icon: Icon(Icons.chat), label: 'chat'),
+        BottomNavigationBarItem(icon: Icon(Icons.calendar_month), label: 'calendar'),
+        BottomNavigationBarItem(icon: Icon(Icons.person), label: 'profile'),
+      ],
+    );
+  }
 }
 
-class _MPatientPageState extends State<Mpatient> {
-  int selectedIndex = 2;
-  late CameraDescription _camera;
-  bool _isCameraInitialized = false;
+/// The AI tab looks for a camera only when it is opened, so the home screen
+/// (which starts on the calendar) doesn't wait for the camera lookup.
+class _AiTab extends StatefulWidget {
+  const _AiTab();
 
   @override
-  void initState() {
-    super.initState();
-    _initializeCamera();
-  }
+  State<_AiTab> createState() => _AiTabState();
+}
 
-  Future<void> _initializeCamera() async {
-    final cameras = await availableCameras();
-    setState(() {
-      _camera = cameras.first;
-      _isCameraInitialized = true;
-    });
-  }
+class _AiTabState extends State<_AiTab> {
+  late final Future<CameraDescription?> _camera = _findCamera();
 
-  void onItemTapped(int index) {
-    if (index != selectedIndex) {
-      setState(() {
-        selectedIndex = index;
-      });
+  Future<CameraDescription?> _findCamera() async {
+    try {
+      final cameras = await availableCameras();
+      return cameras.isEmpty ? null : cameras.first;
+    } catch (_) {
+      return null; // no camera / permission problem: shown as a message below
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!_isCameraInitialized) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
-    }
-
-    final List<Widget> pages = [
-      AiPage(camera: _camera),
-      const ChatPage(role: "patient",),
-      const CalendarPage(),
-      const ProfilePage(),
-    ];
-
-    return Scaffold(
-      body: pages[selectedIndex],
-      bottomNavigationBar: BottomNavigationBar(
-        type: BottomNavigationBarType.fixed,
-        showUnselectedLabels: false,
-        showSelectedLabels: false,
-        unselectedItemColor: AppColors.grayy,
-        selectedItemColor: AppColors.bt,
-        backgroundColor: AppColors.primary,
-        currentIndex: selectedIndex,
-        onTap: onItemTapped,
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.person),
-            label: 'AI',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.chat),
-            label: 'chat',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.add),
-            label: 'caretaker',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.person_pin),
-            label: 'profile',
-          ),
-        ],
-      ),
+    return FutureBuilder<CameraDescription?>(
+      future: _camera,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) return const LoadingView();
+        final camera = snapshot.data;
+        return camera == null
+            ? const Center(child: Text('No camera available'))
+            : AiPage(camera: camera);
+      },
     );
   }
 }

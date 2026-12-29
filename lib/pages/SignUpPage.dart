@@ -1,131 +1,70 @@
 import 'package:flutter/material.dart';
-import 'package:senior/Services/auth/auth_services.dart';
-import 'package:senior/component/MyTextField.dart';
-import '../style/AppColors.dart';
+import 'package:provider/provider.dart';
+import '../Services/auth/auth_services.dart';
+import '../component/AuthFormLayout.dart';
+import '../component/MyButton.dart';
+import '../component/MyTextField.dart';
+import '../utils/helpers.dart';
 
 class SignUpPage extends StatefulWidget {
-  final void Function()? ontap;
-  const SignUpPage({
-    super.key,
-    this.ontap,
-  });
+  final VoidCallback? ontap; // switches to the login screen
+
+  const SignUpPage({super.key, this.ontap});
 
   @override
   State<SignUpPage> createState() => _SignUpPageState();
 }
 
 class _SignUpPageState extends State<SignUpPage> {
-  final username = TextEditingController();
-  final emailc = TextEditingController();
-  final passc = TextEditingController();
-  final conpassc = TextEditingController();
+  final _username = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _confirmPassword = TextEditingController();
+  bool _isLoading = false;
 
-  //sign up user
-  void Signup() async {
-    if (passc.text != conpassc.text) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Passwords do not match')));
+  Future<void> _signUp() async {
+    if (_password.text != _confirmPassword.text) {
+      showSnack(context, 'Passwords do not match');
       return;
     }
-    //get authservice
+    setState(() => _isLoading = true);
     try {
-      final auth = AuthService();
-      auth.signUpWithEmailPassword(emailc.text, passc.text, username.text);
+      await context.read<AuthService>().signUpWithEmailPassword(
+            _email.text.trim(),
+            _password.text,
+            _username.text.trim(),
+          );
     } catch (e) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted) showSnack(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   @override
+  void dispose() {
+    _username.dispose();
+    _email.dispose();
+    _password.dispose();
+    _confirmPassword.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SingleChildScrollView(
-        child: SizedBox(
-          height: MediaQuery.of(context).size.height,
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              children: [
-                const Spacer(),
-                const Text("Sign up",
-                    style: TextStyle(color: AppColors.bt, fontSize: 30)),
-                const Spacer(),
-                MyTextField(
-                    controller: username,
-                    hintText: "username",
-                    obscureText: false),
-                const SizedBox(
-                  height: 16,
-                ),
-                MyTextField(
-                    controller: emailc, hintText: "email", obscureText: false),
-                const SizedBox(
-                  height: 16,
-                ),
-                MyTextField(
-                    controller: passc, hintText: "password", obscureText: true),
-                const SizedBox(
-                  height: 16,
-                ),
-                MyTextField(
-                    controller: conpassc,
-                    hintText: "confirm password",
-                    obscureText: true),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                      onPressed: () {
-                        ///TODO:to do forget password
-                        // decided on not doing it as it would mean that we have to fill the database with real Gmail/hotmail accounts
-                      },
-                      style: TextButton.styleFrom(
-                        foregroundColor: Colors.white,
-                      ),
-                      child: const Text("forgot password ?")),
-                ),
-                SizedBox(
-                  width: 250,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      Signup();
-                    },
-                    style: ElevatedButton.styleFrom(
-                        foregroundColor: Colors.black,
-                        backgroundColor: Colors.amberAccent),
-                    child: const Text(
-                      "sign up",
-                      style:
-                          TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ),
-                const Spacer(),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Text(
-                      "you have an account already ?",
-                      style: TextStyle(color: AppColors.wt),
-                    ),
-                    const SizedBox(
-                      width: 5,
-                    ),
-                    GestureDetector(
-                      onTap: widget.ontap,
-                      child: const Text(
-                        'Login',
-                        style: TextStyle(color: AppColors.bt, letterSpacing: 1),
-                      ),
-                    )
-                  ],
-                ),
-                const Spacer(),
-              ],
-            ),
-          ),
-        ),
-      ),
+    return AuthFormLayout(
+      title: 'Sign up',
+      isLoading: _isLoading,
+      fields: [
+        MyTextField(controller: _username, hintText: 'username', obscureText: false),
+        MyTextField(controller: _email, hintText: 'email', obscureText: false),
+        MyTextField(controller: _password, hintText: 'password', obscureText: true),
+        MyTextField(controller: _confirmPassword, hintText: 'confirm password', obscureText: true),
+      ],
+      button: MyButton(text: 'sign up', ontap: _signUp),
+      switchPrompt: 'you have an account already ?',
+      switchLabel: 'Login',
+      onSwitch: widget.ontap,
     );
   }
 }

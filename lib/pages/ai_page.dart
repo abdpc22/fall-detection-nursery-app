@@ -1,27 +1,29 @@
+import '../utils/helpers.dart';
 import 'dart:async';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'package:http/http.dart' as http;
-import 'package:path/path.dart' as path;
+import 'package:senior/config/app_config.dart';
 import 'package:senior/style/AppColors.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 class AiPage extends StatefulWidget {
   final CameraDescription camera;
 
-  const AiPage({Key? key, required this.camera}) : super(key: key);
+  const AiPage({super.key, required this.camera});
 
   @override
-  _AiPageState createState() => _AiPageState();
+  State<AiPage> createState() => _AiPageState();
 }
 
 class _AiPageState extends State<AiPage> {
   late CameraController _controller;
   late Future<void> _initializeControllerFuture;
   Timer? _timer;
+  StreamSubscription<dynamic>? _subscription;
   bool _isCapturing = false;
-  final _channel = WebSocketChannel.connect(Uri.parse('ws://10.0.2.2:8000/ws'));
+  final _channel = WebSocketChannel.connect(Uri.parse(AppConfig.aiWebSocketUrl));
 
   @override
   void initState() {
@@ -33,14 +35,15 @@ class _AiPageState extends State<AiPage> {
     _initializeControllerFuture = _controller.initialize();
 
     // Listen for WebSocket messages
-    _channel.stream.listen((message) {
-      _showAlert(context, message);
+    _subscription = _channel.stream.listen((message) {
+      if (mounted) _showAlert(context, message);
     });
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _subscription?.cancel();
     _controller.dispose();
     _channel.sink.close();
     super.dispose();
@@ -49,36 +52,32 @@ class _AiPageState extends State<AiPage> {
   Future<void> sendFrame() async {
     if (_isCapturing) return; // Avoid overlapping captures
 
-    setState(() {
-      _isCapturing = true;
-    });
+    _isCapturing = true;
 
     try {
       final XFile image = await _controller.takePicture();
       final Uint8List bytes = await image.readAsBytes();
 
-      final uri = Uri.parse('http://10.0.2.2:8000/receive_frame');
+      final uri = Uri.parse('${AppConfig.aiHttpBase}/receive_frame');
       final request = http.MultipartRequest('POST', uri)
         ..files.add(http.MultipartFile.fromBytes(
           'file',
           bytes,
-          filename: path.basename(image.path),
+          filename: image.name,
         ));
 
       final response = await request.send();
 
       if (response.statusCode == 200) {
-        print('Frame sent successfully');
+        debugPrint('Frame sent successfully');
       } else {
         final responseBody = await response.stream.bytesToString();
-        print('Failed to send frame: $responseBody');
+        debugPrint('Failed to send frame: $responseBody');
       }
     } catch (e) {
-      print('Error sending frame: $e');
+      debugPrint('Error sending frame: $e');
     } finally {
-      setState(() {
-        _isCapturing = false;
-      });
+      _isCapturing = false;
     }
   }
 
@@ -93,24 +92,24 @@ class _AiPageState extends State<AiPage> {
   }
 
   Future<void> startMotionDetection() async {
-    final uri = Uri.parse('http://10.0.2.2:8000/start_motion_detection');
+    final uri = Uri.parse('${AppConfig.aiHttpBase}/start_motion_detection');
     final response = await http.post(uri);
 
     if (response.statusCode == 200) {
-      print('Motion detection started');
+      debugPrint('Motion detection started');
     } else {
-      print('Failed to start motion detection');
+      debugPrint('Failed to start motion detection');
     }
   }
 
   Future<void> stopMotionDetection() async {
-    final uri = Uri.parse('http://10.0.2.2:8000/stop_motion_detection');
+    final uri = Uri.parse('${AppConfig.aiHttpBase}/stop_motion_detection');
     final response = await http.get(uri);
 
     if (response.statusCode == 200) {
-      print('Motion detection stopped');
+      debugPrint('Motion detection stopped');
     } else {
-      print('Failed to stop motion detection');
+      debugPrint('Failed to stop motion detection');
     }
   }
 
@@ -178,7 +177,7 @@ class _AiPageState extends State<AiPage> {
               ],
             );
           } else {
-            return const Center(child: CircularProgressIndicator());
+            return const LoadingView();
           }
         },
       ),

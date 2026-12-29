@@ -1,35 +1,44 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import '../utils/helpers.dart';
 import 'package:flutter/material.dart';
-import 'package:senior/component/ChatBubble.dart';
-import 'package:senior/component/MyTextField.dart';
-import 'package:intl/intl.dart'; // only for timestamp mod
-import 'package:senior/pages/VideoCallScreen.dart';
-import 'package:senior/style/AppColors.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import '../Services/auth/auth_services.dart';
 import '../Services/chat/ChatService.dart';
+import '../component/ChatBubble.dart';
+import '../component/Message.dart';
+import '../component/MyTextField.dart';
+import '../style/AppColors.dart';
+import 'VideoCallScreen.dart';
 
+/// One-to-one conversation with [receiverId].
 class DmPage extends StatefulWidget {
-  final String receiver_id;
+  final String receiverId;
   final String displayName;
-  const DmPage(
-      {super.key, required this.receiver_id, required this.displayName});
+  const DmPage({super.key, required this.receiverId, required this.displayName});
 
   @override
   State<DmPage> createState() => _DmPageState();
 }
 
 class _DmPageState extends State<DmPage> {
-  final TextEditingController messagec = TextEditingController();
-  final ChatService service = ChatService();
-  final FirebaseAuth _auth = FirebaseAuth.instance;
+  final _messageController = TextEditingController();
+  late final ChatService _chat = context.read<ChatService>();
+  late final String _myUid = context.read<AuthService>().currentUser!.uid;
 
-  void SendMessages() async {
-    //only send if theres something to send
-    if (messagec.text.isNotEmpty) {
-      await service.SendMessage(widget.receiver_id, messagec.text);
-      //clear controller after msg is sent
-      messagec.clear();
-    }
+  // Created once so rebuilds (e.g. keyboard opening) don't re-subscribe.
+  late final Stream<List<Msg>> _messages = _chat.messages(widget.receiverId);
+
+  Future<void> _send() async {
+    final text = _messageController.text.trim();
+    if (text.isEmpty) return;
+    _messageController.clear();
+    await _chat.sendMessage(widget.receiverId, text);
+  }
+
+  @override
+  void dispose() {
+    _messageController.dispose();
+    super.dispose();
   }
 
   @override
@@ -38,82 +47,61 @@ class _DmPageState extends State<DmPage> {
       appBar: AppBar(
         title: Text(
           widget.displayName,
-          style: const TextStyle(
-            letterSpacing: 1,
-            fontSize: 24,
-          ),
+          style: const TextStyle(letterSpacing: 1, fontSize: 24),
         ),
-
-        ///widget.displayName.tostring() if it stops working
         centerTitle: true,
-        actions: [IconButton(onPressed:() => Navigator.of(context).push(MaterialPageRoute(builder: (context) => const VideoCallScreen(),)), icon: const Icon(Icons.video_call))],
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.video_call),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const VideoCallScreen()),
+            ),
+          ),
+        ],
       ),
       body: Column(
         children: [
-          //messages
-          Expanded(
-            child: _BuildMessageList(),
-          ),
-
-          //text field for inputs
-          _BuildMessageInput(),
+          Expanded(child: _buildMessageList()),
+          _buildMessageInput(),
         ],
       ),
     );
   }
 
-// the whole list of messages
-  Widget _BuildMessageList() {
-    return StreamBuilder(
-      stream: service.getMessages(
-        widget.receiver_id,
-        _auth.currentUser!.uid,
-      ),
+  Widget _buildMessageList() {
+    return StreamBuilder<List<Msg>>(
+      stream: _messages,
       builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return const Text('Error');
-        }
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Text('loading..');
-        }
-        return ListView(
-          // go to the documents in firebase/ read them as a map/get the item from each doc and add it to the list of messages
-          children: snapshot.data!.docs
-              .map((document) => _BuildMessageItem(document))
-              .toList(),
+        if (snapshot.hasError) return const Center(child: Text('Error'));
+        if (!snapshot.hasData) return const LoadingView();
+        final messages = snapshot.data!; // newest first
+        return ListView.builder(
+          reverse: true, // newest message sits at the bottom
+          itemCount: messages.length,
+          itemBuilder: (context, i) => _buildMessageItem(messages[i]),
         );
       },
     );
   }
 
-//the Messages themselves
-  Widget _BuildMessageItem(DocumentSnapshot doc) {
-    //this is how u access the data inside of the firebase doc
-    Map<String, dynamic> data = doc.data() as Map<String, dynamic>;
-    var alignment = (data['senderID'] == _auth.currentUser!.uid)
-        ? Alignment.centerRight
-        : Alignment.centerLeft;
-    //so timestamp doesnt show time in nano seconds
-    DateTime timestamp = data['timestamp'].toDate();
-    String formattedtime = DateFormat('h:mm a').format(timestamp);
+  Widget _buildMessageItem(Msg msg) {
+    final isMine = msg.senderID == _myUid;
     return Container(
-      alignment: alignment,
+      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
         child: Column(
-          crossAxisAlignment: (data['senderID'] == _auth.currentUser!.uid)
-              ? CrossAxisAlignment.end
-              : CrossAxisAlignment.start,
+          crossAxisAlignment: isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
           children: [
             const SizedBox(height: 15),
             ChatBubble(
-                message: data['message'],
-                color: (data['senderID'] == _auth.currentUser!.uid)
-                    ? Colors.blue
-                    : Colors.grey.shade800),
+              message: msg.message,
+              color: isMine ? Colors.blue : Colors.grey.shade800,
+            ),
             const SizedBox(height: 8),
             Text(
-              formattedtime,
+              DateFormat('h:mm a').format(msg.timestamp.toDate()),
               style: const TextStyle(fontSize: 18, color: AppColors.wt),
             ),
           ],
@@ -122,33 +110,31 @@ class _DmPageState extends State<DmPage> {
     );
   }
 
-//the text field we write in
-  Widget _BuildMessageInput() {
+  Widget _buildMessageInput() {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       child: Row(
         children: [
           Expanded(
             child: MyTextField(
-              controller: messagec,
+              controller: _messageController,
               hintText: 'Send a message',
               obscureText: false,
             ),
           ),
           Padding(
-            padding: const EdgeInsets.only(left: 10.0),
+            padding: const EdgeInsets.only(left: 10),
             child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(50),
-                  color: AppColors.bt,
-                ),
-                child: IconButton(
-                    onPressed: SendMessages,
-                    icon: const Icon(
-                      Icons.send_sharp,
-                      color: AppColors.dark,
-                    ))),
-          )
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(50),
+                color: AppColors.bt,
+              ),
+              child: IconButton(
+                onPressed: _send,
+                icon: const Icon(Icons.send_sharp, color: AppColors.dark),
+              ),
+            ),
+          ),
         ],
       ),
     );

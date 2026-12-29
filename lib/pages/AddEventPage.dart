@@ -1,372 +1,302 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import '../Services/Notification/Notification.dart';
+import 'package:provider/provider.dart';
 import '../Services/auth/auth_services.dart';
+import '../Services/event/event_service.dart';
 import '../component/Event.dart';
 import '../style/AppColors.dart';
+import '../utils/helpers.dart';
 
+/// Create a new event, or edit/delete an existing one.
+///
+///  - [event] set          -> edit mode (repeat can't change, delete button shown)
+///  - [patientId] set      -> the event goes on that patient's calendar
+///  - neither              -> it goes on the signed-in user's own calendar
+///
+/// Pops with `true` when something was saved/deleted so the caller reloads.
 class AddEventPage extends StatefulWidget {
-  final String? patientUid;
+  final String? patientId;
   final Event? event;
-  final DocumentReference? eventRef;
 
-  const AddEventPage({super.key, this.patientUid, this.event, this.eventRef});
+  const AddEventPage({super.key, this.patientId, this.event});
 
   @override
-  _AddEventPageState createState() => _AddEventPageState();
+  State<AddEventPage> createState() => _AddEventPageState();
 }
 
 class _AddEventPageState extends State<AddEventPage> {
-  final FirebaseFirestore firestore = FirebaseFirestore.instance;
-  final FirebaseAuth auth = FirebaseAuth.instance;
-  final TextEditingController Titlec = TextEditingController();
-  final TextEditingController Locationc = TextEditingController();
-  final TextEditingController Descriptionc = TextEditingController();
-  String selectedRepetition = 'One Time Event';
-  String selectedReminder = '1 min before';
+  static const _reminderOptions = [1, 5, 15, 30];
 
-  DateTime _selectedDate = DateTime.now();
-  TimeOfDay _selectedStartTime = TimeOfDay.now();
-  TimeOfDay _selectedEndTime = TimeOfDay.now();
+  final _title = TextEditingController();
+  final _description = TextEditingController();
+  final _location = TextEditingController();
 
-  String? currentUserRole;
-  String? selectedPatient;
-  List<String> supervisedPatients = [];
-  late NotificationService notificationService;
+  late DateTime _date;
+  late TimeOfDay _start;
+  late TimeOfDay _end;
+  Repeat _repeat = Repeat.none;
+  int _reminderMinutes = 1;
+  bool _saving = false;
+
+  Event? get _editing => widget.event;
 
   @override
   void initState() {
     super.initState();
-    notificationService = NotificationService();
-    notificationService.init();
-    if (widget.event != null) {
-      Titlec.text = widget.event!.title;
-      Descriptionc.text = widget.event!.description;
-      _selectedDate = widget.event!.startTime;
-      _selectedStartTime = TimeOfDay.fromDateTime(widget.event!.startTime);
-      _selectedEndTime = TimeOfDay.fromDateTime(widget.event!.endTime);
-    }
-    _initializeUserRole();
-  }
-
-  Future<void> _initializeUserRole() async {
-    final authService = AuthService();
-    String? role = await authService.getCurrentUserRole();
-    setState(() {
-      currentUserRole = role;
-    });
-
-    if (role == 'doctor') {
-      List<String>? patients = await authService.getSupervisedPatients(auth.currentUser!.uid);
-      setState(() {
-        supervisedPatients = patients ?? [];
-        if (widget.patientUid != null) {
-          selectedPatient = widget.patientUid;
-        }
-      });
-    } else if (role == 'patient') {
-      setState(() {
-        selectedPatient = auth.currentUser!.uid;
-      });
+    final e = _editing;
+    _date = e?.startTime ?? DateTime.now();
+    _start = TimeOfDay.fromDateTime(e?.startTime ?? DateTime.now());
+    _end = TimeOfDay.fromDateTime(e?.endTime ?? DateTime.now());
+    if (e != null) {
+      _title.text = e.title;
+      _description.text = e.description;
+      _location.text = e.location;
+      _repeat = e.repeat;
+      _reminderMinutes = e.reminderMinutes;
     }
   }
 
   @override
   void dispose() {
-    Titlec.dispose();
-    Locationc.dispose();
-    Descriptionc.dispose();
+    _title.dispose();
+    _description.dispose();
+    _location.dispose();
     super.dispose();
   }
 
-  Future<void> selectDate(BuildContext context) async {
-    final DateTime? picked = await showDatePicker(
+  DateTime _combine(DateTime date, TimeOfDay time) =>
+      DateTime(date.year, date.month, date.day, time.hour, time.minute);
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
       context: context,
-      initialDate: _selectedDate,
-      firstDate: DateTime.now(),
-      lastDate: DateTime(DateTime.now().year + 5),
+      initialDate: _date,
+      // allow the event's own (possibly past) date when editing
+      firstDate: _date.isBefore(now) ? _date : now,
+      lastDate: DateTime(now.year + 5),
     );
-    if (picked != null && picked != _selectedDate) {
-      setState(() {
-        _selectedDate = picked;
-      });
-    }
+    if (picked != null) setState(() => _date = picked);
   }
 
-  Future<void> selectTime(BuildContext context, bool isStartTime) async {
-    final TimeOfDay? picked = await showTimePicker(
+  Future<void> _pickTime({required bool isStart}) async {
+    final picked = await showTimePicker(
       context: context,
-      initialTime: isStartTime ? _selectedStartTime : _selectedEndTime,
+      initialTime: isStart ? _start : _end,
     );
-    if (picked != null) {
-      setState(() {
-        if (isStartTime) {
-          _selectedStartTime = picked;
-        } else {
-          _selectedEndTime = picked;
-        }
-      });
+    if (picked == null) return;
+    setState(() => isStart ? _start = picked : _end = picked);
+  }
+
+  Future<void> _save() async {
+    final start = _combine(_date, _start);
+    final end = _combine(_date, _end);
+    final title = _title.text.trim();
+    final description = _description.text.trim();
+    final location = _location.text.trim();
+    if (title.isEmpty) return showSnack(context, 'Please enter an event name');
+    if (!end.isAfter(start)) return showSnack(context, 'End time must be after start time');
+
+    setState(() => _saving = true);
+    try {
+      final service = context.read<EventService>();
+      final me = context.read<AuthService>().currentUser!.uid;
+      final existing = _editing;
+
+      if (existing != null) {
+        await service.updateEvent(existing.copyWith(
+          title: title,
+          description: description,
+          location: location,
+          startTime: start,
+          endTime: end,
+          reminderMinutes: _reminderMinutes,
+        ));
+      } else {
+        await service.createEvent(Event(
+          title: title,
+          description: description,
+          location: location,
+          startTime: start,
+          endTime: end,
+          patientId: widget.patientId ?? me,
+          createdBy: me,
+          repeat: _repeat,
+          reminderMinutes: _reminderMinutes,
+        ));
+      }
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+        showSnack(context, 'Could not save the event: $e');
+      }
     }
   }
 
-  void _scheduleNotification(Event event) {
-    DateTime scheduledDate = event.startTime;
-    Duration reminderDuration;
+  Future<void> _delete() async {
+    final event = _editing!;
+    final inSeries = event.seriesId != null;
 
-    switch (selectedReminder) {
-      case '1 min before':
-        reminderDuration = const Duration(minutes: 1);
-        break;
-      case '5 mins before':
-        reminderDuration = const Duration(minutes: 5);
-        break;
-      case '15 mins before':
-        reminderDuration = const Duration(minutes: 15);
-        break;
-      case '30 mins before':
-        reminderDuration = const Duration(minutes: 30);
-        break;
-      default:
-        reminderDuration = const Duration(minutes: 1);
-    }
-
-    scheduledDate = scheduledDate.subtract(reminderDuration);
-    notificationService.scheduleNotification(event.hashCode, event.title, event.description, scheduledDate);
-  }
-
-  void _scheduleTestNotification() {
-    final DateTime now = DateTime.now();
-    final DateTime testTime = now.add(const Duration(seconds: 5));
-
-    notificationService.scheduleNotification(
-      testTime.hashCode,
-      'Test Notification',
-      'This is a test notification',
-      testTime,
-    );
-  }
-
-  void _saveEvent() async {
-    if (currentUserRole == 'doctor' && selectedPatient == null) {
-      // Show an error message or prompt the user to select a patient
-      return;
-    }
-
-    final event = Event(
-      title: Titlec.text,
-      description: Descriptionc.text,
-      startTime: DateTime(
-        _selectedDate.year,
-        _selectedDate.month,
-        _selectedDate.day,
-        _selectedStartTime.hour,
-        _selectedStartTime.minute,
+    // null = dialog dismissed, false = only this one, true = this and following
+    final includeFollowing = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        contentTextStyle: const TextStyle(color: AppColors.dark),
+        title: const Text('Delete Event'),
+        content: Text(inSeries
+            ? 'Do you want to delete just this event or all future ones?'
+            : 'Delete this event?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(inSeries ? 'Just this event' : 'Delete'),
+          ),
+          if (inSeries)
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('All future events'),
+            ),
+        ],
       ),
-      endTime: DateTime(
-        _selectedDate.year,
-        _selectedDate.month,
-        _selectedDate.day,
-        _selectedEndTime.hour,
-        _selectedEndTime.minute,
-      ),
     );
+    if (includeFollowing == null || !mounted) return;
 
-    final eventData = {
-      'Title': event.title,
-      'Description': event.description,
-      'Location': Locationc.text,
-      'Date': Timestamp.fromDate(event.startTime),
-      'startTime': Timestamp.fromDate(event.startTime),
-      'endTime': Timestamp.fromDate(event.endTime),
-      'Repetition': selectedRepetition,
-      'Reminder': selectedReminder,
-      'userUid': currentUserRole == 'doctor' ? selectedPatient : auth.currentUser!.uid, // Modify this line
-    };
-
-    if (widget.eventRef != null) {
-      await widget.eventRef!.update(eventData);
-      notificationService.cancelNotification(widget.event!.hashCode);
-    } else {
-      await firestore.collection('events').add(eventData);
+    setState(() => _saving = true);
+    try {
+      await context.read<EventService>().deleteEvent(event, includeFollowing: includeFollowing);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+        showSnack(context, 'Could not delete the event: $e');
+      }
     }
-
-    _scheduleNotification(event);
-    Navigator.pop(context);
-  }
-
-
-  void _deleteEvent() async {
-    if (widget.eventRef != null) {
-      await widget.eventRef!.delete();
-      notificationService.cancelNotification(widget.event!.hashCode);
-    }
-    Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
+    final isEditing = _editing != null;
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.event == null ? 'Add Event' : 'Edit Event'),
-        actions: widget.event == null
-            ? []
-            : [
-          IconButton(
-            icon: const Icon(Icons.delete),
-            onPressed: _deleteEvent,
-          ),
+        title: Text(isEditing ? 'Edit Event' : 'Add Event'),
+        actions: [
+          if (isEditing)
+            IconButton(icon: const Icon(Icons.delete), onPressed: _saving ? null : _delete),
         ],
       ),
       body: SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                controller: Titlec,
-                decoration: const InputDecoration(
-                  labelStyle: TextStyle(color: AppColors.bt),
-                  labelText: 'Event Name',
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _textField(_title, 'Event Name'),
+            const SizedBox(height: 16),
+            _textField(_description, 'Description'),
+            const SizedBox(height: 16),
+            _textField(_location, 'Location'),
+            const SizedBox(height: 16),
+            _pickerTile(
+              title: 'Event Date',
+              value: DateFormat('E, yyyy-MM-dd').format(_date),
+              icon: Icons.calendar_today,
+              onTap: _pickDate,
+            ),
+            _pickerTile(
+              title: 'Start Time',
+              value: _start.format(context),
+              icon: Icons.access_time_sharp,
+              onTap: () => _pickTime(isStart: true),
+            ),
+            _pickerTile(
+              title: 'End Time',
+              value: _end.format(context),
+              icon: Icons.access_time_sharp,
+              onTap: () => _pickTime(isStart: false),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                // a series can't change how it repeats after it was created
+                if (!isEditing)
+                  _dropdown<Repeat>(
+                    label: 'Repeat: ',
+                    value: _repeat,
+                    options: Repeat.values,
+                    text: (r) => r.label,
+                    onChanged: (r) => setState(() => _repeat = r),
+                  ),
+                _dropdown<int>(
+                  label: 'Reminder: ',
+                  value: _reminderMinutes,
+                  options: _reminderOptions,
+                  text: (m) => m == 1 ? '1 min before' : '$m mins before',
+                  onChanged: (m) => setState(() => _reminderMinutes = m),
                 ),
-                style: const TextStyle(color: AppColors.wt),
-              ),
-              const SizedBox(height: 16.0),
-              TextField(
-                controller: Descriptionc,
-                decoration: const InputDecoration(
-                  labelStyle: TextStyle(color: AppColors.bt),
-                  labelText: 'Description',
-                ),
-                style: const TextStyle(color: AppColors.wt),
-              ),
-              const SizedBox(height: 16.0),
-              TextField(
-                controller: Locationc,
-                decoration: const InputDecoration(
-                  labelStyle: TextStyle(color: AppColors.bt),
-                  labelText: 'Location',
-                ),
-                style: const TextStyle(color: AppColors.wt),
-              ),
-              const SizedBox(height: 16.0),
-              ListTile(
-                title: const Text('Event Date', style: TextStyle(color: AppColors.bt)),
-                subtitle: Text(
-                  DateFormat('yyyy-MM-dd').format(_selectedDate),
-                  style: const TextStyle(color: AppColors.wt),
-                ),
-                trailing: const Icon(Icons.calendar_today, color: AppColors.wt),
-                onTap: () => selectDate(context),
-              ),
-              ListTile(
-                title: const Text('Start Time', style: TextStyle(color: AppColors.bt)),
-                subtitle: Text(
-                  _selectedStartTime.format(context),
-                  style: const TextStyle(color: AppColors.wt),
-                ),
-                trailing: const Icon(Icons.access_time, color: AppColors.wt),
-                onTap: () => selectTime(context, true),
-              ),
-              ListTile(
-                title: const Text('End Time', style: TextStyle(color: AppColors.bt)),
-                subtitle: Text(
-                  _selectedEndTime.format(context),
-                  style: const TextStyle(color: AppColors.wt),
-                ),
-                trailing: const Icon(Icons.access_time, color: AppColors.wt),
-                onTap: () => selectTime(context, false),
-              ),
-              if (currentUserRole == 'doctor')
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 16.0),
-                    const Text('Select Patient', style: TextStyle(color: AppColors.bt)),
-                    DropdownButton<String>(
-                      value: selectedPatient,
-                      onChanged: (String? newValue) {
-                        setState(() {
-                          selectedPatient = newValue;
-                        });
-                      },
-                      items: supervisedPatients.map<DropdownMenuItem<String>>((String value) {
-                        return DropdownMenuItem<String>(
-                          value: value,
-                          child: Text(value, style: const TextStyle(color: AppColors.wt)),
-                        );
-                      }).toList(),
+              ],
+            ),
+            const SizedBox(height: 40),
+            Center(
+              child: _saving
+                  ? const CircularProgressIndicator()
+                  : ElevatedButton(
+                      onPressed: _save,
+                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+                      child: Text(
+                        isEditing ? 'Save Changes' : 'Create Event',
+                        style: const TextStyle(color: AppColors.bt),
+                      ),
                     ),
-                  ],
-                ),
-              const SizedBox(height: 16.0),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  Column(
-                    children: [
-                      const Text('Repetition', style: TextStyle(color: AppColors.bt)),
-                      DropdownButton<String>(
-                        value: selectedRepetition,
-                        onChanged: (String? newValue) {
-                          setState(() {
-                            selectedRepetition = newValue!;
-                          });
-                        },
-                        items: <String>['One Time Event', 'Daily', 'Weekly', 'Monthly']
-                            .map<DropdownMenuItem<String>>((String value) {
-                          return DropdownMenuItem<String>(
-                            value: value,
-                            child: Text(value, style: const TextStyle(color: AppColors.wt)),
-                          );
-                        }).toList(),
-                      ),
-                    ],
-                  ),
-                  Column(
-                    children: [
-                      const Text('Reminder', style: TextStyle(color: AppColors.bt)),
-                      DropdownButton<String>(
-                        value: selectedReminder,
-                        onChanged: (String? newValue) {
-                          setState(() {
-                            selectedReminder = newValue!;
-                          });
-                        },
-                        items: <String>['1 min before', '5 mins before', '15 mins before', '30 mins before']
-                            .map<DropdownMenuItem<String>>((String value) {
-                          return DropdownMenuItem<String>(
-                            value: value,
-                            child: Text(value, style: const TextStyle(color: AppColors.wt)),
-                          );
-                        }).toList(),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 32.0),
-              Center(
-                child: ElevatedButton(
-                  onPressed: _saveEvent,
-                  child: const Text('Save Event', style: TextStyle(color: AppColors.wt)),
-                ),
-              ),
-              const SizedBox(height: 32.0),
-              Center(
-                child: ElevatedButton(
-                  onPressed: _scheduleTestNotification,
-                  child: const Text('Test Notification', style: TextStyle(color: AppColors.wt)),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
+
+  Widget _textField(TextEditingController controller, String label) => TextField(
+        controller: controller,
+        style: const TextStyle(color: AppColors.wt),
+        decoration: InputDecoration(
+          labelText: label,
+          labelStyle: const TextStyle(color: AppColors.bt),
+        ),
+      );
+
+  Widget _pickerTile({
+    required String title,
+    required String value,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) =>
+      ListTile(
+        onTap: onTap,
+        title: Text(title, style: const TextStyle(color: AppColors.bt)),
+        subtitle: Text(value, style: const TextStyle(color: AppColors.wt)),
+        trailing: Icon(icon, color: AppColors.wt),
+      );
+
+  Widget _dropdown<T>({
+    required String label,
+    required T value,
+    required List<T> options,
+    required String Function(T) text,
+    required ValueChanged<T> onChanged,
+  }) =>
+      Column(
+        children: [
+          Text(label, style: const TextStyle(color: AppColors.bt)),
+          DropdownButton<T>(
+            dropdownColor: AppColors.dark,
+            style: const TextStyle(color: AppColors.wt),
+            value: value,
+            onChanged: (v) => onChanged(v as T),
+            items: [
+              for (final o in options) DropdownMenuItem(value: o, child: Text(text(o))),
+            ],
+          ),
+        ],
+      );
 }

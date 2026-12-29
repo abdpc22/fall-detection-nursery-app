@@ -1,149 +1,98 @@
 import 'package:flutter/material.dart';
-import 'package:senior/component/MyTextField.dart';
-import 'package:senior/style/AppColors.dart';
+import 'package:provider/provider.dart';
 import '../../Services/auth/auth_services.dart';
+import '../../component/MyTextField.dart';
+import '../../models/app_user.dart';
+import '../../style/AppColors.dart';
+import '../../utils/helpers.dart';
 
-class AddUserPage extends StatelessWidget {
-  final TextEditingController emailController = TextEditingController();
-  final TextEditingController passwordController = TextEditingController();
-  final TextEditingController displayNameController = TextEditingController();
+/// Admin screen: type name / email / password, pick a role, create the account.
+class AddUserPage extends StatefulWidget {
+  const AddUserPage({super.key});
 
-  final AuthService authService = AuthService();
+  @override
+  State<AddUserPage> createState() => _AddUserPageState();
+}
 
-  AddUserPage({super.key});
+class _AddUserPageState extends State<AddUserPage> {
+  final _name = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _creating = false;
 
-  void _showRoleDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          backgroundColor: AppColors.dark,
-          title: const Text("Select User Role",style: TextStyle(color: AppColors.bt,fontSize: 20),),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-
-                children: [
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary
-                    ),
-                    onPressed: () {
-                      _addUser(context, "doctor");
-                    },
-                    child: const Text("Doctor",style: TextStyle(color: AppColors.bt),),
-                  ),
-                  const SizedBox(width: 10,),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary
-                    ),
-                    onPressed: () {
-                      _addUser(context, "caretaker");
-                    },
-                    child: const Text("Caretaker",style: TextStyle(color: AppColors.bt),),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary
-                    ),
-                    onPressed: () {
-                      _addUser(context, "patient");
-                    },
-                    child: const Text("Patient",style: TextStyle(color: AppColors.bt),),
-                  ),
-                  const SizedBox(width: 10,),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary
-                    ),
-                    onPressed: () {
-                      _addUser(context, "admin");
-                    },
-                    child: const Text("Admin",style: TextStyle(color: AppColors.bt),),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
-    );
+  @override
+  void dispose() {
+    _name.dispose();
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
   }
 
-  void _addUser(BuildContext context, String role) async {
-    print('Starting user creation');
-    try {
-      await authService.adminCreateUserWithEmailPassword(
-        emailController.text.trim(),
-        passwordController.text.trim(),
-        displayNameController.text.trim(),
-        role: role,
-      );
-      print('User created successfully');
-      if (Navigator.canPop(context)) Navigator.pop(context); // Close the role selection dialog
-      _showSuccessDialog(context); // Show success dialog
-    } catch (e) {
-      print('Error: $e'); // Print the error to the console for debugging
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text("Failed to create user: $e"),
-        ),
-      );
-    }
-  }
-
-  void _showSuccessDialog(BuildContext context) {
-    showDialog(
+  /// Asks which role the new account gets, then creates it.
+  Future<void> _chooseRoleAndCreate() async {
+    final role = await showDialog<String>(
       context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          backgroundColor: AppColors.grayy,
-          title: const Text("Success",style: TextStyle(color: Colors.black),),
-          content: const Text("User account has been created successfully.",style: TextStyle(color: Colors.black),),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.of(context).pop(); // Close the success dialog
-                if (Navigator.canPop(context)) Navigator.pop(context); // Close the add user page
-              },
-              child: const Text("OK"),
-            ),
+      builder: (context) => AlertDialog(
+        backgroundColor: AppColors.dark,
+        title: const Text('Select User Role', style: TextStyle(color: AppColors.bt, fontSize: 20)),
+        content: Wrap(
+          spacing: 10,
+          children: [
+            for (final role in Roles.all)
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+                onPressed: () => Navigator.pop(context, role),
+                child: Text(
+                  role[0].toUpperCase() + role.substring(1),
+                  style: const TextStyle(color: AppColors.bt),
+                ),
+              ),
           ],
-        );
-      },
+        ),
+      ),
     );
+    if (role == null || !mounted) return;
+
+    setState(() => _creating = true);
+    try {
+      await context.read<AuthService>().adminCreateUser(
+            _email.text.trim(),
+            _password.text.trim(),
+            _name.text.trim(),
+            role: role,
+          );
+      _name.clear();
+      _email.clear();
+      _password.clear();
+      if (mounted) showSnack(context, 'User account has been created successfully.');
+    } catch (e) {
+      if (mounted) showSnack(context, 'Failed to create user: $e');
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text("Add User"),
-      ),
+      appBar: AppBar(title: const Text('Add User')),
       body: Padding(
-        padding: const EdgeInsets.all(16.0),
+        padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            MyTextField(controller: displayNameController, hintText: "User Name", obscureText: false),
-            const SizedBox(height: 16.0),
-            MyTextField(controller: emailController, hintText: 'Email', obscureText: false),
-            const SizedBox(height: 16.0),
-            MyTextField(controller: passwordController, hintText: 'Password', obscureText: false),
-            const SizedBox(height: 16.0),
-            ElevatedButton(
-              style:ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary
-              ),
-              onPressed: () => _showRoleDialog(context),
-              child: const Text("Set User Role",style: TextStyle(color: AppColors.bt),),
-            ),
+            MyTextField(controller: _name, hintText: 'User Name', obscureText: false),
+            const SizedBox(height: 16),
+            MyTextField(controller: _email, hintText: 'Email', obscureText: false),
+            const SizedBox(height: 16),
+            MyTextField(controller: _password, hintText: 'Password', obscureText: false),
+            const SizedBox(height: 16),
+            _creating
+                ? const CircularProgressIndicator()
+                : ElevatedButton(
+                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+                    onPressed: _chooseRoleAndCreate,
+                    child: const Text('Set User Role', style: TextStyle(color: AppColors.bt)),
+                  ),
           ],
         ),
       ),

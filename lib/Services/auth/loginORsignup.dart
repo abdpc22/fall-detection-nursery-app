@@ -1,28 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:senior/pages/LoginPage.dart';
-import 'package:senior/pages/SignUpPage.dart';
+import '../../pages/LoginPage.dart';
+import '../../pages/SignUpPage.dart';
 
-class loginORsignup extends StatefulWidget {
-  const loginORsignup({super.key});
+/// Shows the login screen, with a link that swaps it for the sign-up screen
+/// (and back).
+class LoginOrSignup extends StatefulWidget {
+  const LoginOrSignup({super.key});
+
   @override
-  State<loginORsignup> createState() => _loginORsignupState();
+  State<LoginOrSignup> createState() => _LoginOrSignupState();
 }
 
-class _loginORsignupState extends State<loginORsignup> {
-  bool showlogin = true;
-  void togglepage(){
-    setState(() {
-      showlogin = !showlogin;
-    });
-  }
-  @override
-  Widget build(BuildContext context) {
-    if(showlogin){
-      return LoginPage(ontap:togglepage,);
-    }
-    else{
-      return SignUpPage(ontap: togglepage,);
-    }
-  }
-}
+class _LoginOrSignupState extends State<LoginOrSignup> {
+  bool _showLogin = true;
 
+  void _toggle() => setState(() => _showLogin = !_showLogin);
+
+  @override
+  Widget build(BuildContext context) =>
+      _showLogin ? LoginPage(ontap: _toggle) : SignUpPage(ontap: _toggle);
+}

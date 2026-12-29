@@ -1,6 +1,9 @@
-import 'package:flutter/material.dart';
 import 'package:agora_uikit/agora_uikit.dart';
+import 'package:flutter/material.dart';
+import '../config/app_config.dart';
 
+/// Video call through Agora. Everyone joins the same demo channel
+/// (see AppConfig for the app id / channel / token).
 class VideoCallScreen extends StatefulWidget {
   const VideoCallScreen({super.key});
 
@@ -10,50 +13,44 @@ class VideoCallScreen extends StatefulWidget {
 
 class _VideoCallScreenState extends State<VideoCallScreen> {
   final AgoraClient _client = AgoraClient(
-    // we used a static channel for demo purposes
     agoraConnectionData: AgoraConnectionData(
-      appId: '2dea5278f9a3481987e85487bbd12199',
-      channelName: 'video',
-      tempToken:'007eJxTYDBh1QwsOfnk3PcMhTMltocka/piu+SDQjaLGd9sb3rx768Cg1FKaqKpkblFmmWisYmFoaWFeaqFqYmFeVJSiqGRoaUlm1d4WkMgI8POq7lMjAwQCOKzMpRlpqTmMzAAAE0oH0w=',
+      appId: AppConfig.agoraAppId,
+      channelName: AppConfig.agoraChannel,
+      tempToken: AppConfig.agoraTempToken,
     ),
   );
+
   @override
   void initState() {
     super.initState();
-    _initAgora();
-  }
-
-  void _initAgora() async {
-    await _client.initialize();
+    _client.initialize();
   }
 
   @override
   Widget build(BuildContext context) {
-    return WillPopScope(
-      onWillPop: () async => false,
+    return PopScope(
+      canPop: false, // leave with the red "end call" button, not the back key
       child: Scaffold(
-        appBar: AppBar(
-          title: const Text('videocall'),
-          automaticallyImplyLeading: false,
-        ),
+        appBar: AppBar(title: const Text('videocall'), automaticallyImplyLeading: false),
         body: SafeArea(
-            child: Stack(
-              children: [
-                AgoraVideoViewer(
-                  client: _client,
-                  layoutType: Layout.floating,
-                  showNumberOfUsers: true,
-                ),
-                AgoraVideoButtons(
-                  client: _client,
-                  enabledButtons: const [
-                    BuiltInButtons.toggleMic,
-                    BuiltInButtons.callEnd,
-                    BuiltInButtons.toggleCamera,
-                  ],
-                ),
-              ],
-            )),
+          child: Stack(
+            children: [
+              AgoraVideoViewer(
+                client: _client,
+                layoutType: Layout.floating,
+                showNumberOfUsers: true,
+              ),
+              AgoraVideoButtons(
+                client: _client,
+                enabledButtons: const [
+                  BuiltInButtons.toggleMic,
+                  BuiltInButtons.callEnd,
+                  BuiltInButtons.toggleCamera,
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
